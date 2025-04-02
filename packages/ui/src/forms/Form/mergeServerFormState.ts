@@ -1,8 +1,7 @@
 'use client'
-import type { FieldState } from 'payload'
+import type { FieldState, FormState } from 'payload'
 
 import { dequal } from 'dequal/lite' // lite: no need for Map and Set support
-import { type FormState } from 'payload'
 
 import { mergeErrorPaths } from './mergeErrorPaths.js'
 
@@ -106,6 +105,35 @@ export const mergeServerFormState = ({
               delete newFieldState[propFromServer]
             }
           } else {
+            // Need to intelligently merge the rows array to ensure no rows are lost or added while the request was pending
+            if (propFromServer === 'rows') {
+              // If a row was added to local state while the request was pending, add it to incoming state
+              // This will ensure that the incoming state is fully formed before sanitizing it below
+              newFieldState.rows.forEach((row, index) => {
+                const indexInIncomingState = incomingState[path].rows.findIndex(
+                  (incomingRow) => incomingRow.id === row.id,
+                )
+
+                if (indexInIncomingState === -1) {
+                  incomingState[path].rows.splice(index, 0, row)
+                }
+              })
+
+              // If an row was deleted from local state while the request was pending, remove it from incoming state
+              // Do this in reverse order to avoid index issues when removing items
+              for (let i = incomingState[path].rows.length - 1; i >= 0; i--) {
+                const incomingRow = incomingState[path].rows[i]
+
+                const indexInCurrentState = newFieldState.rows.findIndex(
+                  (existingRow) => existingRow.id === incomingRow.id,
+                )
+
+                if (indexInCurrentState === -1) {
+                  incomingState[path].rows.splice(i, 1)
+                }
+              }
+            }
+
             newFieldState[propFromServer as any] = incomingState[path][propFromServer]
           }
         }
